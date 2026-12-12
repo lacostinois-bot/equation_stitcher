@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Equation Stitcher</title>
+<meta name="claude:search" content="A cross-stitch pattern maker for mathematical equations. Type LaTeX and it is typeset in a compact pixel stitch font (5×7 characters, 3×5 exponents) on an Aida grid, or traced from the real typeface for large pieces; tidy individual stitches by hand, pick DMC-style threads, and download a printable PDF chart with symbols and gridlines. Like a pixel-art or graph-paper pattern generator for math embroidery.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* VOICE: careful, crafty, precise — a needlework tool that respects the math.
+   IDEA: a printed cross-stitch chart sheet: graph paper with bold tens, symbols, thread key.
+   PICTURE: the live stitch preview on Aida, large, editable with the needle.
+   COLOUR and TYPE: paper white + ink, thread-red accent #c8323c; Outfit + JetBrains Mono for LaTeX.
+   LAYOUT: editor column left, big hoop-like preview right; stacks below 860px. */
+:root{color-scheme:light dark;--bg:light-dark(#f7f7f4,#15161a);--panel:light-dark(#ffffff,#1e2026);--ink:light-dark(#16171b,#ecebe6);--mute:light-dark(#5d5f66,#a3a5ad);--line:light-dark(#dcdcd6,#34363e);--acc:#c8323c;--acc2:light-dark(#fbe9ea,#3a1d20)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Outfit,system-ui,sans-serif;overflow-x:clip}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer}
+button:hover{border-color:var(--ink)}button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+label{font-size:14px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{padding:22px max(4vw,16px) 6px;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0;font-weight:600;letter-spacing:-.01em}
+h1 i{font-style:normal;color:var(--acc)}
+header p{margin:0;color:var(--mute);max-width:60ch}
+.wrap{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:20px;padding:14px max(4vw,16px) 40px;align-items:start}
+@media(max-width:860px){.wrap{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card+.card{margin-top:14px}
+h2{font-size:17px;margin:0 0 10px;font-weight:600}
+textarea{width:100%;min-height:96px;resize:vertical;font:15px/1.45 "JetBrains Mono",monospace;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chips button{min-height:36px;padding:0 10px;font-size:14px;border-radius:99px}
+.err{color:var(--acc);font-size:14px;min-height:1.4em;margin-top:6px}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.2em;gap:10px;align-items:center;margin:8px 0}
+.row output{font-variant-numeric:tabular-nums;text-align:right;font-size:14px}
+input[type=range]{width:100%;accent-color:var(--acc);height:30px}
+select{min-height:40px;border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:0 8px;width:100%}
+.hint{font-size:13px;color:var(--mute);margin:6px 0 0}
+</style>
+<header>
+  <h1>Equation <i>Stitcher</i></h1>
+  <p>Write LaTeX, tune it into stitches, touch up by hand, then download a printable chart.</p>
+</header>
+<div class="wrap">
+<div>
+  <section class="card">
+    <div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;margin-bottom:10px">
+      <h2 style="margin:0">Equation (LaTeX)</h2>
+      <a href="https://fxeditor.codecogs.com/home#equation-editor" target="_blank" rel="noopener" style="color:var(--acc);font-size:14px;font-weight:500">Online editor ↗</a>
+    </div>
+    <textarea id="tex" spellcheck="false" aria-label="LaTeX equation"></textarea>
+    <div class="err" id="err" role="status"></div>
+    <div class="chips" id="presets"></div>
+    <p class="hint">Use <code>\color{red}{…}</code> to give parts their own thread.</p>
+  </section>
+  <section class="card">
+    <h2>Stitch settings</h2>
+    <div class="seg" role="group" aria-label="Lettering" style="display:flex;margin-bottom:6px">
+      <button data-m="pixel" aria-pressed="true" style="flex:1">Stitch font</button><button data-m="smooth" aria-pressed="false" style="flex:1">Smooth outline</button>
+    </div>
+    <div id="pxOpts">
+      <div class="row"><label for="px">Scale</label><input type="range" id="px" min="1" max="6" value="1"><output id="pxO"></output></div>
+      <div id="smoothOpts">
+        <div class="row"><label>Upscaling</label><div class="seg" role="group" aria-label="Upscaling"><button data-u="smooth" aria-pressed="true">Smooth</button><button data-u="blocky" aria-pressed="false">Blocky</button></div><span></span></div>
+        <div class="row" id="lwRow"><label for="lw">Line weight</label><input type="range" id="lw" min="1" max="6" value="1"><output id="lwO"></output></div>
+      </div>
+      <div class="row"><label for="scripts">Exponents</label><select id="scripts"><option value="small">Small 3×5 font</option><option value="full">Same size as main</option></select><span></span></div>
+      <p class="hint">At 1× characters are 5 stitches wide and 7 tall, with a 3×5 font for exponents. Larger scales redraw the letters with smooth curves and diagonals; line weight is in stitches.</p>
+    </div>
+    <div id="smOpts" hidden>
+    <div class="row"><label for="rows">Height</label><input type="range" id="rows" min="8" max="160" value="32"><output id="rowsO"></output></div>
+    <div class="row"><label for="weight">Stroke weight</label><input type="range" id="weight" min="0" max="120" value="30"><output id="weightO"></output></div>
+    <div class="row"><label for="thr">Fill threshold</label><input type="range" id="thr" min="10" max="90" value="40"><output id="thrO"></output></div>
+    <p class="hint">Traces the real LaTeX typeface — best for large pieces. Height is in stitches; raise stroke weight if thin lines break up.</p>
+    </div>
+    <div class="row"><label for="count">Fabric count</label><select id="count"><option value="11">11-count Aida</option><option value="14" selected>14-count Aida</option><option value="16">16-count Aida</option><option value="18">18-count Aida</option><option value="14.01">28-ct evenweave (over 2)</option><option value="16.01">32-ct linen (over 2)</option></select><span></span></div>
+    <div class="row"><label for="fabric">Fabric colour</label><select id="fabric"></select><span></span></div>
+  </section>
+</div>
+<div>
+<style>
+.stage{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;border-radius:0;min-height:40px;padding:0 12px;font-size:14px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--panel)}
+.bar .sp{flex:1}
+.view{overflow:auto;max-height:72vh;min-height:260px;display:grid;place-items:center;padding:16px;background:light-dark(#eceae4,#101114)}
+#cv{display:block;touch-action:none;cursor:crosshair;box-shadow:0 2px 10px #0003;border-radius:4px}
+.stats{display:flex;flex-wrap:wrap;gap:6px 22px;padding:12px 14px;border-top:1px solid var(--line);font-size:15px}
+.stats b{font-weight:600;font-variant-numeric:tabular-nums}
+.stats span{color:var(--mute)}
+.load{color:var(--mute);font-size:15px}
+</style>
+<section class="stage">
+  <div class="bar">
+    <div class="seg" role="group" aria-label="Preview style">
+      <button data-v="stitch" aria-pressed="true">Stitched</button><button data-v="chart" aria-pressed="false">Chart</button>
+    </div>
+    <div class="seg" role="group" aria-label="Needle tool">
+      <button data-t="pen" aria-pressed="true">Stitch</button><button data-t="erase" aria-pressed="false">Unpick</button>
+    </div>
+    <label for="zoom" style="margin-left:4px">Zoom</label><input type="range" id="zoom" min="0" max="28" value="0" style="width:110px" aria-label="Zoom, 0 fits">
+    <span class="sp"></span>
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="reset">Clear edits</button>
+  </div>
+  <div class="view" id="view"><p class="load" id="loading">Loading the LaTeX engine…</p><canvas id="cv" hidden></canvas></div>
+  <p class="hint" id="edHint" style="margin:0;padding:8px 14px 0">Click or drag on the fabric to add stitches in the selected thread; use Unpick or right-click to remove. Stitch into the blank border to extend the design beyond the dashed edge.</p>
+  <div class="stats" id="stats"></div>
+</section>
+<style>
+.legend{width:100%;border-collapse:collapse;font-size:15px}
+.legend td,.legend th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+.legend th{font-weight:500;color:var(--mute);font-size:13px}
+.legend td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.legend input[type=color]{width:44px;height:36px;border:1px solid var(--line);border-radius:8px;padding:2px;background:none}
+.legend canvas{width:26px;height:26px;display:block;border:1px solid var(--line);border-radius:4px;background:#fff}
+.legend tr.sel td{background:var(--acc2)}
+.legend input[type=radio]{accent-color:var(--acc);width:20px;height:20px}
+.exp{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.exp select{width:auto}
+#msg{font-size:14px;color:var(--mute)}
+</style>
+<section class="card" style="margin-top:14px">
+  <h2>Threads</h2>
+  <div class="scroll"><table class="legend stack"><thead><tr><th>Needle</th><th>Symbol</th><th>Colour</th><th>Thread</th><th>Stitches</th></tr></thead><tbody id="legend"></tbody></table></div>
+  <div class="exp" style="margin-top:8px"><button id="addThread">+ Add thread</button><span class="hint" style="margin:0">For borders, underlines or decorations in a new colour.</span></div>
+  <p class="hint">Thread colours are approximate screen matches. Pick a row's needle to stitch in that thread.</p>
+  <div class="exp">
+    <select id="paper" aria-label="Paper size"><option value="a4">A4 paper</option><option value="letter">US Letter</option></select>
+    <select id="style" aria-label="Chart style"><option value="color">Symbols on colour</option><option value="ink">Symbols only (saves ink)</option></select>
+    <button class="pri" id="pdf">Download PDF pattern</button>
+    <button id="png">Chart as PNG</button>
+    <span id="msg" role="status"></span>
+  </div>
+</section>
+</div>
+</div>
+
+<script>
+window.MathJax={loader:{load:['[tex]/color']},tex:{packages:{'[+]':['color']}},svg:{fontCache:'none'},
+ startup:{typeset:false,ready(){MathJax.startup.defaultReady();MathJax.startup.promise.then(()=>window.__mjReady&&window.__mjReady())}}};
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const PRESETS=[
+ ['Euler','e^{i\\pi}+1=0'],
+ ['Pythagoras','a^2+b^2=c^2'],
+ ['Basel','\\sum_{n=1}^{\\infty}\\frac{1}{n^2}=\\frac{\\pi^2}{6}'],
+ ['Gaussian','\\int_{-\\infty}^{\\infty}e^{-x^2}\\,dx=\\sqrt{\\pi}'],
+ ['Golden ratio','\\varphi=\\frac{1+\\sqrt{5}}{2}'],
+ ['Schrödinger','i\\hbar\\frac{\\partial}{\\partial t}\\Psi=\\hat{H}\\Psi'],
+ ['Two threads','{\\color{red}e}^{i\\pi}+{\\color{blue}1}=0'],
+ ['Quadratic','x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}'],
+ ['Matrix','\\det\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}=ad-bc'],
+ ['E = mc²','E=mc^2']];
+const DMC=[['310 Black','#000000'],['B5200 Snow White','#ffffff'],['3865 Winter White','#f9f7f1'],['321 Red','#c72b3b'],['666 Bright Red','#e31d42'],['817 Coral Red VDK','#bb051f'],['947 Burnt Orange','#ff7b4d'],['444 Lemon DK','#ffd600'],['783 Topaz MED','#ce9124'],['700 Christmas Green BRT','#07733f'],['907 Parrot Green LT','#c7e666'],['3812 Seagreen VDK','#2f8c84'],['996 Electric Blue MED','#30c2ec'],['797 Royal Blue','#13477d'],['820 Royal Blue VDK','#0e365c'],['550 Violet VDK','#5c184e'],['3607 Plum LT','#c54989'],['3799 Pewter Gray VDK','#424242'],['414 Steel Gray DK','#8c8c8c'],['762 Pearl Gray VLT','#ececec']];
+const FABRICS=[['White','#fbfbf8'],['Antique white','#f1e9d8'],['Light grey','#cfd0cc'],['Sage','#b9c4aa'],['Navy','#1d2742'],['Black','#161616']];
+const st={mode:'pixel',px:1,up:'smooth',lw:0,scripts:'small',tex:PRESETS[2][1],rows:32,weight:30,thr:40,count:'14',fabric:'#fbfbf8',view:'stitch',tool:'pen',zoom:0,paper:'a4',style:'color',threads:{},extra:[],edits:null};
+try{Object.assign(st,JSON.parse(localStorage.getItem('eqstitch-v1')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('eqstitch-v1',JSON.stringify(st))}catch(e){}};
+
+let G=null;      // {cols,rows,cells:Int16Array,pal:[{key}], sig}
+let undoStack=[],cur=0,dl=null;
+if(window.claude&&claude.use)claude.use('downloads').then(d=>{dl=d}).catch(()=>{});
+
+const nctx=document.createElement('canvas').getContext('2d');
+const norm=c=>{nctx.fillStyle='#000';nctx.fillStyle=c;return nctx.fillStyle};
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const lum=h=>{const[r,g,b]=rgb(h);return .2126*r+.7152*g+.0722*b};
+const thread=i=>{const k=G.pal[i].key;if(!st.threads[k]){const d=DMC.reduce((a,b)=>dist(rgb(b[1]),rgb(k))<dist(rgb(a[1]),rgb(k))?b:a);st.threads[k]={name:d[0],color:d[1]}}return st.threads[k]};
+const dist=(a,b)=>(a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2;
+
+/* ---------- UI setup ---------- */
+$('presets').innerHTML=PRESETS.map((p,i)=>`<button data-i="${i}">${p[0]}</button>`).join('');
+$('fabric').innerHTML=FABRICS.map(f=>`<option value="${f[1]}">${f[0]}</option>`).join('');
+$('tex').value=st.tex;
+for(const k of ['rows','weight','thr','count','fabric','zoom','paper','style','px','scripts'])$(k).value=st[k];
+const outs=()=>{$('rowsO').value=st.rows;$('weightO').value=st.weight;$('thrO').value=st.thr+'%';$('pxO').value=st.px+'×'};outs();
+const press=(sel,attr,val)=>document.querySelectorAll(sel).forEach(b=>b.setAttribute('aria-pressed',b.dataset[attr]===val));
+const modeUI=()=>{press('[data-m]','m',st.mode);$('pxOpts').hidden=st.mode!=='pixel';$('smOpts').hidden=st.mode==='pixel'};
+press('[data-v]','v',st.view);press('[data-t]','t',st.tool);modeUI();
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{st.mode=b.dataset.m;modeUI();generate()});
+const autoLw=()=>Math.max(1,Math.round(st.px*.5));
+const lwNow=()=>Math.min(st.px,st.lw||autoLw());
+const upUI=()=>{press('[data-u]','u',st.up);$('smoothOpts').hidden=st.px<2;$('lwRow').hidden=st.up!=='smooth';
+  $('lw').max=st.px;$('lw').value=lwNow();$('lwO').value=lwNow()};
+upUI();
+$('px').addEventListener('input',e=>{st.px=+e.target.value;st.lw=0;outs();upUI();later()});
+$('lw').addEventListener('input',e=>{st.lw=+e.target.value;$('lwO').value=st.lw;later()});
+document.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{st.up=b.dataset.u;upUI();generate()});
+$('scripts').onchange=e=>{st.scripts=e.target.value;generate()};
+
+let tmr;const later=()=>{clearTimeout(tmr);tmr=setTimeout(generate,220)};
+$('tex').addEventListener('input',e=>{st.tex=e.target.value;later()});
+$('presets').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;st.tex=$('tex').value=PRESETS[b.dataset.i][1];generate()});
+for(const k of ['rows','weight','thr'])$(k).addEventListener('input',e=>{st[k]=+e.target.value;outs();later()});
+$('count').onchange=e=>{st.count=e.target.value;stats();save()};
+$('fabric').onchange=e=>{st.fabric=e.target.value;draw();save()};
+$('zoom').oninput=e=>{st.zoom=+e.target.value;draw();save()};
+$('paper').onchange=e=>{st.paper=e.target.value;save()};
+$('style').onchange=e=>{st.style=e.target.value;save()};
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{st.view=b.dataset.v;press('[data-v]','v',st.view);draw();save()});
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{st.tool=b.dataset.t;press('[data-t]','t',st.tool);save()});
+
+/* ---------- LaTeX -> stitch grid ---------- */
+async function generate(){
+  if(!window.MathJax||!MathJax.tex2svgPromise)return;
+  const tex=st.tex.trim();$('err').textContent='';
+  if(!tex){G=null;draw();stats();legend();return}
+  let r;
+  try{r=st.mode==='pixel'?await pixelGrid(tex):await smoothGrid(tex)}catch(e){$('err').textContent=e.message;return}
+  if(r.warn)$('err').textContent=r.warn;
+  G=r;
+  G.sig=st.mode==='pixel'?['p',tex,st.px,st.scripts,st.px>1?st.up:'',st.px>1&&st.up==='smooth'?lwNow():''].join('|'):['s',tex,st.rows,st.weight,st.thr].join('|');
+  undoStack=[];
+  G.or=0;G.oc=0;
+  for(const k of st.extra||[])if(!G.pal.some(p=>p.key===k))G.pal.push({key:k});
+  if(st.edits&&st.edits.sig===G.sig){for(const e of st.edits.list)if(e.length===3)setCell(e[0],e[1],e[2]);tidy()}else st.edits={sig:G.sig,list:[]};
+  if(cur>=G.pal.length)cur=0;
+  save();legend();stats();draw();
+}
+function trimGrid(cells,R,C,keys){
+  let r0=R,r1=-1,c0=C,c1=-1;
+  for(let r=0;r<R;r++)for(let q=0;q<C;q++)if(cells[r*C+q]>=0){r0=Math.min(r0,r);r1=Math.max(r1,r);c0=Math.min(c0,q);c1=Math.max(c1,q)}
+  const pal=keys.map(k=>({key:k}));
+  if(r1<0)return{cols:0,rows:0,cells:new Int16Array(0),pal};
+  const nr=r1-r0+1,nc=c1-c0+1,t=new Int16Array(nr*nc);
+  for(let r=0;r<nr;r++)for(let q=0;q<nc;q++)t[r*nc+q]=cells[(r+r0)*C+q+c0];
+  return{cols:nc,rows:nr,cells:t,pal};
+}
+async function smoothGrid(tex){
+  const node=await MathJax.tex2svgPromise(tex,{display:true});
+  const bad=node.querySelector('[data-mjx-error]');
+  if(bad)throw new Error('LaTeX problem: '+bad.getAttribute('data-mjx-error'));
+  const svg=node.querySelector('svg');
+  const w=st.weight;let [x,y,vw,vh]=svg.getAttribute('viewBox').split(/[\s,]+/).map(Number);
+  x-=w/2;y-=w/2;vw+=w;vh+=w;
+  svg.setAttribute('viewBox',`${x} ${y} ${vw} ${vh}`);
+  svg.querySelectorAll('[stroke-width]').forEach(g=>g.setAttribute('stroke-width',w));
+  svg.querySelector('g')?.setAttribute('stroke-linejoin','round');
+  const keys=['#000000'];
+  svg.querySelectorAll('[fill]').forEach(el=>{const f=el.getAttribute('fill');if(f&&f!=='none'&&f!=='currentColor'){const n=norm(f);if(!keys.includes(n))keys.push(n)}});
+  const R=st.rows,C=Math.max(1,Math.round(R*vw/vh)),S=R>90?5:8;
+  if(C>700)throw new Error(`That would be ${C} stitches wide. Lower the height or split the equation.`);
+  svg.setAttribute('width',C*S);svg.setAttribute('height',R*S);svg.setAttribute('preserveAspectRatio','none');
+  svg.removeAttribute('style');
+  const src=new XMLSerializer().serializeToString(svg).replace(/currentColor/g,'#000000');
+  const url=URL.createObjectURL(new Blob([src],{type:'image/svg+xml'}));
+  const img=new Image();
+  await new Promise((ok,no)=>{img.onload=ok;img.onerror=no;img.src=url}).catch(()=>{});
+  URL.revokeObjectURL(url);
+  const cv=document.createElement('canvas');cv.width=C*S;cv.height=R*S;
+  const c=cv.getContext('2d',{willReadFrequently:true});c.drawImage(img,0,0);
+  const d=c.getImageData(0,0,C*S,R*S).data,pk=keys.map(rgb),thr=st.thr/100;
+  const cells=new Int16Array(R*C).fill(-1);
+  for(let r=0;r<R;r++)for(let q=0;q<C;q++){
+    let n=0,sr=0,sg=0,sb=0;
+    for(let j=0;j<S;j++){let p=((r*S+j)*C*S+q*S)*4;for(let i=0;i<S;i++,p+=4)if(d[p+3]>127){n++;sr+=d[p];sg+=d[p+1];sb+=d[p+2]}}
+    if(n/(S*S)>=thr){const a=[sr/n,sg/n,sb/n];let bi=0;pk.forEach((k,i)=>{if(dist(k,a)<dist(pk[bi],a))bi=i});cells[r*C+q]=bi}
+  }
+  return trimGrid(cells,R,C,keys);
+}
+
+/* Smooth upscaling: treat font pixels as nodes, join neighbours (diagonals only where no
+   orthogonal path exists) into strokes, then re-stitch those strokes at the larger scale. */
+function smoothUp(pix,x0,y0,C,R,s,w,keys){
+  const P=1,SS=6,W=C+2*P,H=R+2*P,map=new Map();
+  for(const q of pix)map.set((q[0]-x0)+','+(q[1]-y0),q[2]);
+  const off=Math.floor(s/2)+(w%2?.5:0)+P;
+  const cv=document.createElement('canvas');cv.width=W*SS;cv.height=H*SS;
+  const c=cv.getContext('2d',{willReadFrequently:true});
+  const cells=new Int16Array(W*H).fill(-1);
+  for(let ci=0;ci<keys.length;ci++){
+    const mine=[...map].filter(e=>e[1]===ci).map(e=>e[0].split(',').map(Number));
+    if(!mine.length)continue;
+    const has=(x,y)=>map.get(x+','+y)===ci,pt=v=>(v*s+off)*SS;
+    c.clearRect(0,0,cv.width,cv.height);c.fillStyle=c.strokeStyle='#000';c.lineWidth=w*SS;c.lineCap=c.lineJoin='round';
+    c.beginPath();
+    for(const[x,y]of mine){
+      if(has(x+1,y)){c.moveTo(pt(x),pt(y));c.lineTo(pt(x+1),pt(y))}
+      if(has(x,y+1)){c.moveTo(pt(x),pt(y));c.lineTo(pt(x),pt(y+1))}
+      if(has(x+1,y+1)&&!has(x+1,y)&&!has(x,y+1)){c.moveTo(pt(x),pt(y));c.lineTo(pt(x+1),pt(y+1))}
+      if(has(x-1,y+1)&&!has(x-1,y)&&!has(x,y+1)){c.moveTo(pt(x),pt(y));c.lineTo(pt(x-1),pt(y+1))}
+    }
+    c.stroke();
+    for(const[x,y]of mine){c.beginPath();c.arc(pt(x),pt(y),w*SS/2,0,7);c.fill()}
+    const d=c.getImageData(0,0,cv.width,cv.height).data;
+    for(let r=0;r<H;r++)for(let q=0;q<W;q++){let n=0;
+      for(let j=0;j<SS;j++){let p=((r*SS+j)*cv.width+q*SS)*4+3;for(let i=0;i<SS;i++,p+=4)if(d[p]>127)n++}
+      if(n>=SS*SS*.45)cells[r*W+q]=ci}
+  }
+  return trimGrid(cells,H,W,keys);
+}
+
+/* ---------- the stitch font ----------
+   Each line: char, rows above the baseline, rows top→bottom ('#' = stitch). */
+const FONT_N=`
+0 7 .###./#...#/#...#/#...#/#...#/#...#/.###.
+1 7 ..#../.##../..#../..#../..#../..#../.###.
+2 7 .###./#...#/....#/...#./..#../.#.../#####
+3 7 ####./....#/....#/.###./....#/....#/####.
+4 7 ...#./..##./.#.#./#..#./#####/...#./...#.
+5 7 #####/#..../####./....#/....#/#...#/.###.
+6 7 .###./#..../#..../####./#...#/#...#/.###.
+7 7 #####/....#/...#./..#../.#.../.#.../.#...
+8 7 .###./#...#/#...#/.###./#...#/#...#/.###.
+9 7 .###./#...#/#...#/.####/....#/....#/.###.
+A 7 .###./#...#/#...#/#####/#...#/#...#/#...#
+B 7 ####./#...#/#...#/####./#...#/#...#/####.
+C 7 .###./#...#/#..../#..../#..../#...#/.###.
+D 7 ####./#...#/#...#/#...#/#...#/#...#/####.
+E 7 #####/#..../#..../####./#..../#..../#####
+F 7 #####/#..../#..../####./#..../#..../#....
+G 7 .###./#...#/#..../#.###/#...#/#...#/.###.
+H 7 #...#/#...#/#...#/#####/#...#/#...#/#...#
+I 7 ###/.#./.#./.#./.#./.#./###
+J 7 ..###/...#./...#./...#./...#./#..#./.##..
+K 7 #...#/#..#./#.#../##.../#.#../#..#./#...#
+L 7 #..../#..../#..../#..../#..../#..../#####
+M 7 #...#/##.##/#.#.#/#.#.#/#...#/#...#/#...#
+N 7 #...#/##..#/##..#/#.#.#/#..##/#..##/#...#
+O 7 .###./#...#/#...#/#...#/#...#/#...#/.###.
+P 7 ####./#...#/#...#/####./#..../#..../#....
+Q 7 .###./#...#/#...#/#...#/#.#.#/#..#./.##.#
+R 7 ####./#...#/#...#/####./#.#../#..#./#...#
+S 7 .####/#..../#..../.###./....#/....#/####.
+T 7 #####/..#../..#../..#../..#../..#../..#..
+U 7 #...#/#...#/#...#/#...#/#...#/#...#/.###.
+V 7 #...#/#...#/#...#/#...#/#...#/.#.#./..#..
+W 7 #...#/#...#/#...#/#.#.#/#.#.#/#.#.#/.#.#.
+X 7 #...#/#...#/.#.#./..#../.#.#./#...#/#...#
+Y 7 #...#/#...#/.#.#./..#../..#../..#../..#..
+Z 7 #####/....#/...#./..#../.#.../#..../#####
+a 5 .###./....#/.####/#...#/.####
+b 7 #..../#..../####./#...#/#...#/#...#/####.
+c 5 .###/#.../#.../#.../.###
+d 7 ....#/....#/.####/#...#/#...#/#...#/.####
+e 5 .###./#...#/#####/#..../.###.
+f 7 ..##/.#../####/.#../.#../.#../.#..
+g 5 .####/#...#/#...#/#...#/.####/....#/.###.
+h 7 #..../#..../#.##./##..#/#...#/#...#/#...#
+i 7 #/./#/#/#/#/#
+j 7 .#/../.#/.#/.#/.#/.#/.#/#.
+k 7 #.../#.../#..#/#.#./##../#.#./#..#
+l 7 #./#./#./#./#./#./.#
+m 5 ##.#./#.#.#/#.#.#/#.#.#/#.#.#
+n 5 #.##./##..#/#...#/#...#/#...#
+o 5 .###./#...#/#...#/#...#/.###.
+p 5 ####./#...#/#...#/#...#/####./#..../#....
+q 5 .####/#...#/#...#/#...#/.####/....#/....#
+r 5 #.##/##../#.../#.../#...
+s 5 .####/#..../.###./....#/####.
+t 6 .#../####/.#../.#../.#../..##
+u 5 #...#/#...#/#...#/#..##/.##.#
+v 5 #...#/#...#/#...#/.#.#./..#..
+w 5 #...#/#...#/#.#.#/#.#.#/.#.#.
+x 5 #...#/.#.#./..#../.#.#./#...#
+y 5 #...#/#...#/#...#/#...#/.####/....#/.###.
+z 5 #####/...#./..#../.#.../#####
+α 5 .##.#/#..#./#..#./#..#./.##.#
+β 7 .##./#..#/#..#/###./#..#/#..#/###./#.../#...
+γ 5 #...#/#...#/.#.#./.#.#./..#../..#../..#..
+δ 7 .###./.#.../..#../.###./#...#/#...#/.###.
+ε 5 .###/#.../.##./#.../.###
+ϵ 5 .###/#.../####/#.../.###
+ζ 7 #####/...#./..#../.#.../#..../#..../.###./....#/..##.
+η 5 #.##./##..#/#...#/#...#/#...#/....#/....#
+θ 7 .##./#..#/#..#/####/#..#/#..#/.##.
+ι 5 #./#./#./#./.#
+κ 5 #..#/#.#./##../#.#./#..#
+λ 7 ##.../..#../..#../.#.#./.#.#./#...#/#...#
+μ 5 #...#/#...#/#...#/##..#/#.##./#..../#....
+ν 5 #...#/#...#/#..#./#.#../##...
+ξ 5 .####/#..../.###./#..../.###./....#/..##.
+π 5 #####/.#.#./.#.#./.#.#./.#..#
+ρ 5 .###./#...#/#...#/#...#/####./#..../#....
+σ 5 .####/#..#./#...#/#...#/.###.
+τ 5 #####/..#../..#../..#../...##
+υ 5 #..#/#..#/#..#/#..#/.##.
+φ 5 #..#./#.#.#/#.#.#/#.#.#/.###./..#../..#..
+ϕ 6 ..#../.###./#.#.#/#.#.#/#.#.#/.###./..#../..#..
+χ 5 #...#/#...#/.#.#./..#../.#.#./#...#/#...#
+ψ 5 #.#.#/#.#.#/#.#.#/#.#.#/.###./..#../..#..
+ω 5 .#.#./#...#/#.#.#/#.#.#/.#.#.
+Γ 7 #####/#..../#..../#..../#..../#..../#....
+Δ 7 ..#../..#../.#.#./.#.#./#...#/#...#/#####
+Θ 7 .###./#...#/#...#/#####/#...#/#...#/.###.
+Λ 7 ..#../.#.#./.#.#./#...#/#...#/#...#/#...#
+Ξ 7 #####/...../...../.###./...../...../#####
+Π 7 #####/#...#/#...#/#...#/#...#/#...#/#...#
+Σ 7 #####/#..../.#.../..#../.#.../#..../#####
+Φ 7 ..#../.###./#.#.#/#.#.#/#.#.#/.###./..#..
+Ψ 7 #.#.#/#.#.#/#.#.#/.###./..#../..#../..#..
+Ω 7 .###./#...#/#...#/#...#/.#.#./.#.#./##.##
++ 5 ..#../..#../#####/..#../..#..
+− 3 #####
+= 4 #####/...../#####
+× 5 #...#/.#.#./..#../.#.#./#...#
+· 3 #
+÷ 5 ..#../...../#####/...../..#..
+± 6 ..#../..#../#####/..#../..#../...../#####
+∓ 6 #####/...../..#../..#../#####/..#../..#..
+< 6 ...#/..#./.#../#.../.#../..#./...#
+> 6 #.../.#../..#./...#/..#./.#../#...
+≤ 6 ..#/.#./#../.#./..#/.../###
+≥ 6 #../.#./..#/.#./#../.../###
+≠ 5 ...#./#####/..#../#####/.#...
+≈ 5 .##.#/#..#./...../.##.#/#..#.
+∼ 4 .##.#/#..#.
+≡ 5 #####/...../#####/...../#####
+→ 4 ....#./######/....#.
+← 4 .#..../######/.#....
+↔ 4 .#..#./######/.#..#.
+↦ 4 #...#./######/#...#.
+⇒ 5 ...#../#####./.....#/#####./...#..
+⇐ 5 ..#.../.#####/#...../.#####/..#...
+⇔ 5 .#..#./######/#....#/######/.#..#.
+∞ 4 .##.##./#..#..#/.##.##.
+∂ 6 .##./...#/.###/#..#/#..#/.##.
+∇ 7 #####/#...#/.#.#./.#.#./.#.#./..#../..#..
+∈ 5 .####/#..../#####/#..../.####
+∋ 5 ####./....#/#####/....#/####.
+∉ 6 ...#./.####/#.#../#####/##.../.####/#....
+⊂ 5 .####/#..../#..../#..../.####
+⊃ 5 ####./....#/....#/....#/####.
+⊆ 6 .####/#..../#..../.####/...../#####
+⊇ 6 ####./....#/....#/####./...../#####
+∪ 5 #...#/#...#/#...#/#...#/.###.
+∩ 5 .###./#...#/#...#/#...#/#...#
+∀ 7 #...#/#...#/#####/.#.#./.#.#./..#../..#..
+∃ 7 #####/....#/....#/.####/....#/....#/#####
+¬ 4 #####/....#
+∧ 5 ..#../.#.#./.#.#./#...#/#...#
+∨ 5 #...#/#...#/.#.#./.#.#./..#..
+∝ 4 .##.#/#..#./.##.#
+/ 7 ....#/....#/...#./...#./..#../.#.../.#.../#..../#....
+\\ 7 #..../#..../.#.../.#.../..#../...#./...#./....#/....#
+, 1 .#/.#/#.
+. 1 #
+; 4 .#/../../.#/.#/#.
+: 4 #/././#
+! 7 #/#/#/#/#/./#
+? 7 .###./#...#/....#/...#./..#../...../..#..
+′ 7 .#/.#/#.
+″ 7 .#.#/.#.#/#.#.
+' 7 #/#
+… 1 #.#.#
+⋯ 3 #.#.#
+∘ 4 .#./#.#/.#.
+* 5 #.#/.#./#.#
+⊗ 5 .###./##.##/#.#.#/##.##/.###.
+⊕ 5 .###./#.#.#/#####/#.#.#/.###.
+ℏ 7 #..../####./#..../#.##./##..#/#...#/#...#
+∅ 6 ....#/.###./#..##/#.#.#/##..#/.###./#....
+ℓ 7 ..#./.#.#/.#.#/.##./.#../.#../..##
+% 7 ##..#/##.#./...#./..#../.#.../.#.##/#..##
+° 7 .#./#.#/.#.
+∑ 7 #######/#....../.#...../..#..../...#.../..#..../.#...../#....../#######
+∏ 7 #######/.#...#./.#...#./.#...#./.#...#./.#...#./.#...#./.#...#./##...##
+∫ 9 ...##/..#../..#../..#../..#../..#../..#../..#../..#../..#../..#../..#../##...
+ℝ 7 ####./##..#/##..#/####./##.#./##..#/##..#
+ℕ 7 ##..#/##..#/###.#/##.##/##..#/##..#/##..#
+ℤ 7 #####/...##/..##./.##../##.../##.../#####
+ℚ 7 .###./##..#/##..#/##..#/##.##/##..#/.####
+ℂ 7 .####/##.../##.../##.../##.../##.../.####`;
+const FONT_S=`
+0 5 ###/#.#/#.#/#.#/###
+1 5 .#./##./.#./.#./###
+2 5 ##./..#/.#./#../###
+3 5 ##./..#/.#./..#/##.
+4 5 #.#/#.#/###/..#/..#
+5 5 ###/#../##./..#/##.
+6 5 .##/#../###/#.#/###
+7 5 ###/..#/.#./.#./.#.
+8 5 ###/#.#/###/#.#/###
+9 5 ###/#.#/###/..#/##.
+A 5 .#./#.#/###/#.#/#.#
+B 5 ##./#.#/##./#.#/##.
+C 5 .##/#../#../#../.##
+D 5 ##./#.#/#.#/#.#/##.
+E 5 ###/#../##./#../###
+F 5 ###/#../##./#../#..
+G 5 .##/#../#.#/#.#/.##
+H 5 #.#/#.#/###/#.#/#.#
+I 5 ###/.#./.#./.#./###
+J 5 ..#/..#/..#/#.#/.#.
+K 5 #.#/#.#/##./#.#/#.#
+L 5 #../#../#../#../###
+M 5 #...#/##.##/#.#.#/#...#/#...#
+N 5 #..#/##.#/#.##/#..#/#..#
+O 5 .#./#.#/#.#/#.#/.#.
+P 5 ##./#.#/##./#../#..
+Q 5 .#./#.#/#.#/##./.##
+R 5 ##./#.#/##./#.#/#.#
+S 5 .##/#../.#./..#/##.
+T 5 ###/.#./.#./.#./.#.
+U 5 #.#/#.#/#.#/#.#/###
+V 5 #.#/#.#/#.#/#.#/.#.
+W 5 #...#/#...#/#.#.#/#.#.#/.#.#.
+X 5 #.#/#.#/.#./#.#/#.#
+Y 5 #.#/#.#/.#./.#./.#.
+Z 5 ###/..#/.#./#../###
+a 4 .##/#.#/#.#/.##
+b 5 #../##./#.#/#.#/##.
+c 4 .##/#../#../.##
+d 5 ..#/.##/#.#/#.#/.##
+e 4 .#./###/#../.##
+f 5 .##/#../###/#../#..
+g 4 .##/#.#/#.#/.##/..#/##.
+h 5 #../##./#.#/#.#/#.#
+i 6 #/./#/#/#/#
+j 6 .#/../.#/.#/.#/.#/.#/#.
+k 5 #../#.#/##./#.#/#.#
+l 5 #./#./#./#./.#
+m 4 ##.#./#.#.#/#.#.#/#.#.#
+n 4 ##./#.#/#.#/#.#
+o 4 .#./#.#/#.#/.#.
+p 4 ##./#.#/#.#/##./#../#..
+q 4 .##/#.#/#.#/.##/..#/..#
+r 4 #.#/##./#../#..
+s 4 .##/##./..#/##.
+t 5 .#./###/.#./.#./..#
+u 4 #.#/#.#/#.#/.##
+v 4 #.#/#.#/#.#/.#.
+w 4 #...#/#...#/#.#.#/.#.#.
+x 4 #.#/.#./.#./#.#
+y 4 #.#/#.#/#.#/.##/..#/##.
+z 4 ###/.#./#../###
+α 4 .#.#/#.#./#.#./.#.#
+π 4 ####/.#.#/.#.#/.#.#
+θ 5 .#./#.#/###/#.#/.#.
+λ 5 #../.#./.#./#.#/#.#
+μ 4 #.#/#.#/#.#/##./#../#..
+ω 4 #...#/#.#.#/#.#.#/.#.#.
+ε 4 .##/##./#../.##
+τ 4 ###/.#./.#./..#
+σ 4 .###/#.#./#.#./.#..
+ν 4 #.#/#.#/##./#..
++ 4 .#./###/.#.
+− 3 ###
+= 4 ###/.../###
+× 4 #.#/.#./#.#
+· 3 #
+, 1 .#/#.
+. 1 #
+′ 5 #/#
+″ 5 #.#/#.#
+' 5 #/#
+* 5 #.#/.#./#.#
+∞ 4 .#.#./#.#.#/.#.#.
+/ 5 ..#/..#/.#./#../#..
+! 5 #/#/#/./#
+→ 4 ..#./####/..#.
+: 4 #/./#
+∈ 5 .##/#../###/#../.##
+< 5 ..#/.#./#../.#./..#
+> 5 #../.#./..#/.#./#..
+∑ 5 ####/#.../.#../#.../####
+∏ 5 #####/.#.#./.#.#./.#.#./.#.#.
+∫ 6 ..#/.#./.#./.#./.#./.#./.#./#..
+∂ 5 ##./..#/.##/#.#/.#.`;
+function parseFont(src){const f={};for(const ln of src.trim().split('\n')){const[ch,b,rows]=ln.split(' ');const R=rows.split('/'),p=[];
+  R.forEach((row,r)=>{for(let c=0;c<row.length;c++)if(row[c]==='#')p.push([c,r-+b])});
+  f[ch==='\\\\'?'\\':ch]={w:Math.max(...R.map(r=>r.length)),a:+b,d:Math.max(0,R.length-+b),p}}return f}
+const FN=parseFont(FONT_N),FS=parseFont(FONT_S);
+const ALIAS={'-':'−','∗':'*','ϑ':'θ','ħ':'ℏ','⋅':'·','∙':'·','∖':'\\','∶':':','∮':'∫','⋃':'∪','⋂':'∩','〈':'⟨','〉':'⟩','∣':'|','∥':'‖','ˆ':'^','˜':'~','\u2016':'‖','\u2013':'−','\u2014':'−','ℎ':'h','ı':'i','ȷ':'j','≔':'=','~':'∼'};
+const BB={R:'ℝ',N:'ℕ',Z:'ℤ',Q:'ℚ',C:'ℂ'};
+const INVIS=/[\u2061-\u2064\u200b\u200c\u200d]/g;
+const DELIM='()[]{}|‖⟨⟩⌊⌋⌈⌉',OPENS='([{⟨⌊⌈',BIGOP='∑∏∫';
+const REL='=<>≤≥≠≈≡∼→←↔↦⇒⇐⇔∈∉∋⊂⊃⊆⊇∝:≅≃≪≫⊥∥',BIN='+−±∓×÷·∘*⊗⊕∪∩∧∨';
+const AX=-3;
+const box=(w=0,a=0,d=0,p=[],kind='ord')=>({w,a,d,p,kind});
+function put(dst,b,dx,dy){for(const q of b.p)dst.push([q[0]+dx,q[1]+dy,q[2]])}
+
+function pixelGrid(tex){
+  return (MathJax.tex2mmlPromise?MathJax.tex2mmlPromise(tex,{display:true}):Promise.resolve(MathJax.tex2mml(tex,{display:true}))).then(mml=>{
+  const doc=new DOMParser().parseFromString(mml,'application/xml');
+  const er=doc.getElementsByTagNameNS('*','merror')[0]||doc.getElementsByTagName('merror')[0];
+  if(er)throw new Error('LaTeX problem: '+(er.getAttribute('data-mjx-error')||er.textContent));
+  const keys=['#000000'],missing=new Set(),small=st.scripts==='small';
+  const colKey=c=>{const n=norm(c);let i=keys.indexOf(n);if(i<0){keys.push(n);i=keys.length-1}return i};
+
+  function glyph(ch,sm,col){
+    ch=ALIAS[ch]||ch;
+    const g=(sm&&FS[ch])||FN[ch];
+    if(!g){missing.add(ch);const w=sm?3:5,h=sm?5:7,p=[];for(let x=0;x<w;x++)for(let y=-h;y<0;y++)if(x===0||y===-h||x===w-1||y===-1)p.push([x,y,col]);return box(w,h,0,p)}
+    return box(g.w,g.a,g.d,g.p.map(q=>[q[0],q[1],col]));
+  }
+  function delim(ch,M,col){
+    ch=ALIAS[ch]||ch;const H=2*M+1,top=AX-M,mid=M,p=[];let w=3;
+    for(let i=0;i<H;i++){const y=top+i,e=i===0||i===H-1;
+      switch(ch){
+        case'(':p.push([e?2:(i===1||i===H-2)?1:0,y]);break;
+        case')':p.push([e?0:(i===1||i===H-2)?1:2,y]);break;
+        case'[':w=2;p.push([0,y]);if(e)p.push([1,y]);break;
+        case']':w=2;p.push([1,y]);if(e)p.push([0,y]);break;
+        case'{':p.push([e?2:i===mid?0:1,y]);break;
+        case'}':p.push([e?0:i===mid?2:1,y]);break;
+        case'|':w=1;p.push([0,y]);break;
+        case'‖':p.push([0,y],[2,y]);break;
+        case'⟨':p.push([Math.round(2*Math.abs(i-mid)/mid),y]);break;
+        case'⟩':p.push([2-Math.round(2*Math.abs(i-mid)/mid),y]);break;
+        case'⌊':w=2;p.push([0,y]);if(i===H-1)p.push([1,y]);break;
+        case'⌋':w=2;p.push([1,y]);if(i===H-1)p.push([0,y]);break;
+        case'⌈':w=2;p.push([0,y]);if(i===0)p.push([1,y]);break;
+        case'⌉':w=2;p.push([1,y]);if(i===0)p.push([0,y]);break}}
+    return box(w,-top,M+AX+1>0?M+AX+1:0,p.map(q=>[q[0],q[1],col]),OPENS.includes(ch)?'open':'close');
+  }
+  const kids=el=>[...el.children];
+  const text=(s,sm,col,variant)=>{
+    s=s.replace(INVIS,'');if(!s)return null;const p=[];let x=0,a=0,d=0,first=true;
+    for(let ch of s){
+      if(ch===' '||ch==='\u00a0'){x+=sm?2:3;first=true;continue}
+      if(variant==='double-struck'&&BB[ch])ch=BB[ch];
+      if(!first)x+=1;first=false;
+      const g=glyph(ch,sm,col);put(p,g,x,0);x+=g.w;a=Math.max(a,g.a);d=Math.max(d,g.d)}
+    return box(x,a,d,p);
+  };
+  function item(el,sm,col){
+    if(el.hasAttribute('mathcolor'))col=colKey(el.getAttribute('mathcolor'));
+    const t=el.localName,k=kids(el),tc=(el.getAttribute('data-mjx-texclass')||'').toLowerCase();
+    switch(t){
+      case'mi':case'mn':case'mtext':case'ms':{const b=text(el.textContent,sm,col,el.getAttribute('mathvariant'));if(b&&tc==='op')b.kind='op';return b}
+      case'mo':{
+        let ch=el.textContent.replace(INVIS,'').trim();if(!ch)return null;ch=ALIAS[ch]||ch;
+        if(DELIM.includes(ch)&&ch.length===1){const str=el.getAttribute('stretchy')!=='false'&&!(ch==='|'&&tc!=='open'&&tc!=='close');
+          return{delim:ch,str,col,kind:tc==='open'||tc==='close'?tc:(ch==='|'||ch==='‖'?'ord':OPENS.includes(ch)?'open':'close')}}
+        if(BIGOP.includes(ch)){const b=glyph(ch,sm,col);b.kind='op';b.int=ch==='∫';return b}
+        const b=[...ch].length>1?text(ch,sm,col):glyph(ch,sm,col);
+        b.kind=tc==='rel'||tc==='bin'||tc==='punct'||tc==='op'?tc:REL.includes(ch)?'rel':BIN.includes(ch)?'bin':ch===','||ch===';'?'punct':'ord';
+        return b}
+      case'mspace':{const m=/(-?[\d.]+)em/.exec(el.getAttribute('width')||'');const w=m?Math.max(0,Math.round(+m[1]*5)):0;return w?box(w,0,0,[],'space'):null}
+      case'mfrac':return frac(k,sm,col,el.getAttribute('linethickness'));
+      case'msup':return scripts(lay(k[0],sm,col),null,lay(k[1],small||sm,col));
+      case'msub':return scripts(lay(k[0],sm,col),lay(k[1],small||sm,col),null);
+      case'msubsup':return scripts(lay(k[0],sm,col),lay(k[1],small||sm,col),lay(k[2],small||sm,col));
+      case'munder':return uo(k[0],k[1],null,sm,col,el);
+      case'mover':return uo(k[0],null,k[1],sm,col,el);
+      case'munderover':return uo(k[0],k[1],k[2],sm,col,el);
+      case'msqrt':return sqrt(row(k,sm,col),null,col);
+      case'mroot':return sqrt(lay(k[0],sm,col),lay(k[1],true,col),col);
+      case'mtable':return table(el,sm,col);
+      case'mphantom':{const b=row(k,sm,col);return box(b.w,b.a,b.d,[])}
+      case'semantics':return k[0]?item(k[0],sm,col):null;
+      case'annotation':case'annotation-xml':case'none':case'mprescripts':return null;
+      default:{const b=row(k,sm,col);if(b&&tc==='op')b.kind='op';return b}
+    }
+  }
+  function lay(el,sm,col){if(!el)return box();const it=item(el,sm,col);if(!it)return box();return it.delim?delim(it.delim,sm?3:4,it.col):it}
+  function gap(a,b,sm){
+    if(a==='space')return 0;if(b==='space')return 1;
+    if(a==='rel'||b==='rel')return sm?1:3;if(a==='bin'||b==='bin')return sm?1:2;
+    if(a==='punct')return sm?2:3;if(a==='op'||b==='op')return sm?1:2;return 1}
+  function row(els,sm,col){
+    const its=els.map(e=>item(e,sm,col)).filter(Boolean);if(!its.length)return box();
+    let M0=-1;for(const b of its)if(!b.delim)M0=Math.max(M0,b.a-3,b.d+2);
+    const def=sm?3:4;
+    const bs=its.map(b=>{if(!b.delim)return b;const d=delim(b.delim,b.str&&M0>=0?Math.max(def,M0+1):def,b.col);d.kind=b.kind;return d});
+    bs.forEach((b,i)=>{if(b.kind==='bin'&&(i===0||['bin','rel','open','punct','op'].includes(bs[i-1].kind)))b.kind='ord'});
+    if(bs.length&&bs[bs.length-1].kind==='bin')bs[bs.length-1].kind='ord';
+    const p=[];let x=0,a=0,d=0;
+    bs.forEach((b,i)=>{if(i)x+=gap(bs[i-1].kind,b.kind,sm);put(p,b,x,0);x+=b.w;a=Math.max(a,b.a);d=Math.max(d,b.d)});
+    const out=box(x,a,d,p,bs.length===1?bs[0].kind:'ord');if(bs.length===1)out.int=bs[0].int;return out;
+  }
+  function frac(k,sm,col,lt){
+    const n=lay(k[0],sm,col),m=lay(k[1],sm,col),W=Math.max(n.w,m.w)+2,p=[];
+    put(p,n,(W-n.w)>>1,-4-n.d);put(p,m,(W-m.w)>>1,m.a-1);
+    if(!/^0(\.0*)?(px|em|pt)?$/.test(lt||''))for(let x=0;x<W;x++)p.push([x,AX,col]);
+    return box(W,n.a+n.d+4,Math.max(0,m.a+m.d-1),p);
+  }
+  function scripts(b,sub,sup){
+    const p=[];put(p,b,0,0);let w=b.w,a=b.a,d=b.d;
+    let sb=b.int?-b.a+4:-Math.max(3,b.a-2),bb=b.int?b.d+2:Math.max(2,b.d+1);
+    if(sub&&sup){const need=(sb+sup.d-1)+2;if(bb-sub.a<need)bb=need+sub.a}
+    if(sup){put(p,sup,b.w+1,sb);w=Math.max(w,b.w+1+sup.w);a=Math.max(a,sup.a-sb)}
+    if(sub){const x=b.int?b.w:b.w+1;put(p,sub,x,bb);w=Math.max(w,x+sub.w);d=Math.max(d,bb+sub.d)}
+    const o=box(w,a,d,p,b.kind);return o;
+  }
+  const ACC={'∼':'.##.#/#..#.','^':'.#./#.#','ˇ':'#.#/.#.','˙':'#','.':'#','¨':'#.#','~':'.##.#/#..#.','´':'.#/#.','`':'#./.#'};
+  const BAR='¯‾―_−‐—\u0305\u0332';
+  function accent(ch,w,col){
+    ch=ALIAS[ch]||ch;let rows;
+    if(BAR.includes(ch))rows=['#'.repeat(w)];
+    else if(ch==='→'||ch==='⃗'){const W=Math.max(w,4);rows=['.'.repeat(W-2)+'#.','#'.repeat(W),'.'.repeat(W-2)+'#.']}
+    else if(ACC[ch])rows=ACC[ch].split('/');else return null;
+    const W=rows[0].length,p=[];rows.forEach((r,y)=>{for(let x=0;x<W;x++)if(r[x]==='#')p.push([x,y,col])});
+    return{w:W,h:rows.length,p};
+  }
+  function uo(be,ue,oe,sm,col,el){
+    const b=lay(be,sm,col),p=[];
+    const oc=oe&&oe.localName==='mo'?oe.textContent.trim():null,uc=ue&&ue.localName==='mo'?ue.textContent.trim():null;
+    const oa=oc!=null?accent(oc,b.w,col):null,ua=uc!=null&&BAR.includes(uc)?accent(uc,b.w,col):null;
+    const lim=small||sm;
+    const o=oe&&!oa?lay(oe,lim,col):null,u=ue&&!ua?lay(ue,lim,col):null;
+    const W=Math.max(b.w,o?o.w:0,u?u.w:0,oa?oa.w:0,ua?ua.w:0),bx=(W-b.w)>>1;
+    put(p,b,bx,0);let a=b.a,d=b.d;
+    if(oa){const y=-b.a-1-oa.h;put(p,oa,(W-oa.w)>>1,y);a=Math.max(a,-y)}
+    if(o){const y=-b.a-1-o.d;put(p,o,(W-o.w)>>1,y);a=Math.max(a,o.a-y)}
+    if(ua){put(p,ua,(W-ua.w)>>1,b.d+1);d=Math.max(d,b.d+1+ua.h)}
+    if(u){const y=b.d+1+u.a;put(p,u,(W-u.w)>>1,y);d=Math.max(d,y+u.d)}
+    return box(W,a,d,p,b.kind);
+  }
+  function sqrt(c,idx,col){
+    const T=-c.a-2,Bt=c.d,R=Bt-T,n=Math.ceil(R/2),p=[];
+    const ox=idx?Math.max(0,idx.w-1):0;
+    p.push([ox,Bt-2,col],[ox+1,Bt-1,col],[ox+2,Bt,col]);
+    for(let j=0;j<n;j++)for(const y of[Bt-1-2*j,Bt-2-2*j])if(y>=T)p.push([ox+3+j,y,col]);
+    const bx=ox+3+n,W=bx+c.w+2;
+    for(let x=bx;x<W;x++)p.push([x,T,col]);
+    put(p,c,bx+1,0);
+    let a=-T;
+    if(idx){const dy=Bt-3-idx.d;put(p,idx,0,dy);a=Math.max(a,idx.a-dy)}
+    return box(W,a,Bt+1,p);
+  }
+  function table(el,sm,col){
+    const rows=kids(el).filter(r=>r.localName==='mtr'||r.localName==='mlabeledtr').map(r=>{const c=kids(r);if(r.localName==='mlabeledtr')c.shift();return c.map(td=>row(kids(td),sm,col))});
+    if(!rows.length)return box();
+    const nc=Math.max(...rows.map(r=>r.length)),cw=[];
+    for(let j=0;j<nc;j++)cw[j]=Math.max(0,...rows.map(r=>r[j]?r[j].w:0));
+    const H=rows.reduce((s,r)=>s+Math.max(0,...r.map(b=>b.a))+Math.max(0,...r.map(b=>b.d)),0)+(rows.length-1)*2;
+    const top=AX-(H>>1),p=[];let y=top;
+    for(const r of rows){const ra=Math.max(0,...r.map(b=>b.a)),rd=Math.max(0,...r.map(b=>b.d));let x=0;
+      r.forEach((b,j)=>{put(p,b,x+((cw[j]-b.w)>>1),y+ra);x+=cw[j]+4});y+=ra+rd+2}
+    const W=cw.reduce((s,v)=>s+v,0)+4*(nc-1);
+    return box(W,-top,Math.max(0,top+H),p);
+  }
+
+  const root=row(kids(doc.documentElement),false,0);
+  if(!root.p.length)return trimGrid(new Int16Array(0),0,0,keys);
+  const s=st.px;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(const q of root.p){x0=Math.min(x0,q[0]);x1=Math.max(x1,q[0]);y0=Math.min(y0,q[1]);y1=Math.max(y1,q[1])}
+  const C=(x1-x0+1)*s,R=(y1-y0+1)*s;
+  if(C>900)throw new Error(`That would be ${C} stitches wide — lower the scale or split the equation.`);
+  const g=s>1&&st.up==='smooth'?smoothUp(root.p,x0,y0,C,R,s,lwNow(),keys):(()=>{
+    const cells=new Int16Array(R*C).fill(-1);
+    for(const q of root.p)for(let j=0;j<s;j++)for(let i=0;i<s;i++)cells[((q[1]-y0)*s+j)*C+(q[0]-x0)*s+i]=q[2];
+    return trimGrid(cells,R,C,keys)})();
+  if(missing.size)g.warn='No stitch glyph yet for: '+[...missing].join(' ')+' (shown as a box — you can stitch it by hand).';
+  return g;
+  });
+}
+
+/* ---------- drawing ---------- */
+function sym(c,i,x,y,s,col){
+  const m=s*.2,a=x+m,b=y+m,w=s-2*m,cx=x+s/2,cy=y+s/2,r=w/2;
+  c.fillStyle=c.strokeStyle=col;c.lineWidth=Math.max(1,s*.11);c.lineCap='round';c.beginPath();
+  switch(i%10){
+   case 0:c.fillRect(a,b,w,w);return;
+   case 1:c.arc(cx,cy,r,0,7);c.fill();return;
+   case 2:c.moveTo(cx,b);c.lineTo(a+w,b+w);c.lineTo(a,b+w);c.fill();return;
+   case 3:c.moveTo(cx,b);c.lineTo(a+w,cy);c.lineTo(cx,b+w);c.lineTo(a,cy);c.fill();return;
+   case 4:c.moveTo(cx,b);c.lineTo(cx,b+w);c.moveTo(a,cy);c.lineTo(a+w,cy);c.stroke();return;
+   case 5:c.moveTo(a,b);c.lineTo(a+w,b+w);c.moveTo(a+w,b);c.lineTo(a,b+w);c.stroke();return;
+   case 6:c.strokeRect(a,b,w,w);return;
+   case 7:c.arc(cx,cy,r*.9,0,7);c.stroke();return;
+   case 8:c.moveTo(a,b);c.lineTo(a+w,b);c.lineTo(cx,b+w);c.fill();return;
+   case 9:c.moveTo(cx,b);c.lineTo(a+w,cy);c.lineTo(cx,b+w);c.lineTo(a,cy);c.closePath();c.stroke();return}
+}
+const tint=(h,k)=>{const[r,g,b]=rgb(h);return`rgb(${r+(255-r)*k|0},${g+(255-g)*k|0},${b+(255-b)*k|0})`};
+// chart area: cols q0..q1-1, rows r0..r1-1 at (x,y) cell s
+const cellAt=(r,q)=>r>=0&&q>=0&&r<G.rows&&q<G.cols?G.cells[r*G.cols+q]:-1;
+const m10=v=>((v%10)+10)%10;
+function chart(c,x,y,s,q0,q1,r0,r1,ink){
+  c.fillStyle='#fff';c.fillRect(x,y,(q1-q0)*s,(r1-r0)*s);
+  for(let r=r0;r<r1;r++)for(let q=q0;q<q1;q++){const v=cellAt(r,q);if(v<0)continue;
+    const col=thread(v).color,px=x+(q-q0)*s,py=y+(r-r0)*s;
+    if(!ink){c.fillStyle=tint(col,.35);c.fillRect(px,py,s,s)}
+    sym(c,v,px,py,s,ink?'#111':(lum(tint(col,.35))>140?'#111':'#fff'))}
+  const ln=(x1,y1,x2,y2)=>{c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke()};
+  for(let q=q0;q<=q1;q++){const t=m10(q);c.strokeStyle=t?'#0003':'#000b';c.lineWidth=t?Math.max(.5,s*.04):Math.max(1.2,s*.12);ln(x+(q-q0)*s,y,x+(q-q0)*s,y+(r1-r0)*s)}
+  for(let r=r0;r<=r1;r++){const t=m10(r);c.strokeStyle=t?'#0003':'#000b';c.lineWidth=t?Math.max(.5,s*.04):Math.max(1.2,s*.12);ln(x,y+(r-r0)*s,x+(q1-q0)*s,y+(r-r0)*s)}
+}
+function fabricView(c,s,fab,gr,gc,h,w){
+  c.fillStyle=fab;c.fillRect(0,0,w*s,h*s);
+  if(s>=6){c.fillStyle=lum(fab)>128?'#0000001f':'#ffffff22';for(let r=0;r<=h;r++)for(let q=0;q<=w;q++)c.fillRect(q*s-.75,r*s-.75,1.5,1.5)}
+  c.lineCap='round';c.lineWidth=s*.3;
+  for(let r=0;r<h;r++)for(let q=0;q<w;q++){const v=cellAt(r+gr,q+gc);if(v<0)continue;
+    const col=thread(v).color,x=q*s,y=r*s,m=s*.18;
+    c.strokeStyle=col;c.globalAlpha=.8;c.beginPath();c.moveTo(x+m,y+s-m);c.lineTo(x+s-m,y+m);c.stroke();
+    c.globalAlpha=1;c.beginPath();c.moveTo(x+m,y+m);c.lineTo(x+s-m,y+s-m);c.stroke()}
+}
+const stitched=(c,s,fab,pad=1)=>fabricView(c,s,fab,-pad,-pad,G.rows+2*pad,G.cols+2*pad);
+const cv=$('cv'),PAD=4;let cell=8,frozen=0;
+let V=null; // viewport in edit coordinates, frozen during a stroke
+function draw(){
+  if(!G||!G.cols){cv.hidden=true;return}
+  $('loading').hidden=true;cv.hidden=false;
+  const v=frozen?V:(V={r:-PAD-G.or,c:-PAD-G.oc,h:G.rows+2*PAD,w:G.cols+2*PAD});
+  const view=$('view');
+  if(!frozen)cell=st.zoom?st.zoom+3:Math.max(2,Math.min(Math.floor((view.clientWidth-34)/v.w),Math.floor((innerHeight*.66)/v.h),40));
+  const gr=v.r+G.or,gc=v.c+G.oc,W=v.w*cell,H=v.h*cell,dpr=Math.min(2,devicePixelRatio||1);
+  if(!frozen){cv.width=W*dpr;cv.height=H*dpr;cv.style.width=W+'px';cv.style.height=H+'px'}
+  const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);
+  if(st.view==='stitch')fabricView(c,cell,st.fabric,gr,gc,v.h,v.w);else chart(c,0,0,cell,gc,gc+v.w,gr,gr+v.h,false);
+  c.setLineDash([4,4]);c.strokeStyle=st.view==='stitch'&&lum(st.fabric)<128?'#fff6':'#c8323c88';c.lineWidth=1;
+  c.strokeRect(-gc*cell+.5,-gr*cell+.5,G.cols*cell-1,G.rows*cell-1);c.setLineDash([]);
+}
+addEventListener('resize',()=>{clearTimeout(window.__rz);window.__rz=setTimeout(draw,120)});
+
+/* ---------- hand editing ----------
+   Edits are stored in the generated grid's own coordinates (R,C), which can run
+   outside it; G.or/G.oc say where that origin sits in the current, grown grid. */
+function setCell(R,C,v){
+  let r=R+G.or,q=C+G.oc;
+  if(r<0||q<0||r>=G.rows||q>=G.cols){
+    if(v<0)return;
+    const r0=Math.min(0,r),q0=Math.min(0,q),nr=Math.max(G.rows-1,r)-r0+1,nc=Math.max(G.cols-1,q)-q0+1,t=new Int16Array(nr*nc).fill(-1);
+    for(let i=0;i<G.rows;i++)for(let j=0;j<G.cols;j++)t[(i-r0)*nc+j-q0]=G.cells[i*G.cols+j];
+    Object.assign(G,{cells:t,rows:nr,cols:nc,or:G.or-r0,oc:G.oc-q0});r-=r0;q-=q0}
+  G.cells[r*G.cols+q]=v;
+}
+const getCell=(R,C)=>cellAt(R+G.or,C+G.oc);
+function tidy(){
+  let r0=G.rows,r1=-1,c0=G.cols,c1=-1;
+  for(let r=0;r<G.rows;r++)for(let q=0;q<G.cols;q++)if(G.cells[r*G.cols+q]>=0){r0=Math.min(r0,r);r1=Math.max(r1,r);c0=Math.min(c0,q);c1=Math.max(c1,q)}
+  if(r1<0||(r0===0&&c0===0&&r1===G.rows-1&&c1===G.cols-1))return;
+  const nr=r1-r0+1,nc=c1-c0+1,t=new Int16Array(nr*nc);
+  for(let r=0;r<nr;r++)for(let q=0;q<nc;q++)t[r*nc+q]=G.cells[(r+r0)*G.cols+q+c0];
+  Object.assign(G,{cells:t,rows:nr,cols:nc,or:G.or-r0,oc:G.oc-c0});
+}
+let stroke=null;
+function at(e){const b=cv.getBoundingClientRect();
+  const x=Math.floor((e.clientX-b.left)/cell),y=Math.floor((e.clientY-b.top)/cell);
+  if(x<0||y<0||x>=V.w||y>=V.h)return null;
+  return[V.r+y,V.c+x]}
+function paint(e){const p=at(e);if(!p)return;const v=(st.tool==='erase'||e.button===2)?-1:cur;
+  const old=getCell(p[0],p[1]);if(old===v)return;
+  stroke.push([p[0],p[1],old]);setCell(p[0],p[1],v);st.edits.list.push([p[0],p[1],v]);draw()}
+cv.addEventListener('pointerdown',e=>{if(!G)return;cv.setPointerCapture(e.pointerId);stroke=[];frozen=1;paint(e)});
+cv.addEventListener('pointermove',e=>{if(stroke)paint(e)});
+const end=()=>{frozen=0;if(stroke&&stroke.length){undoStack.push(stroke);tidy();save();legend();stats()}stroke=null;draw()};
+cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+function undo(){const s=undoStack.pop();if(!s)return;for(let k=s.length-1;k>=0;k--)setCell(s[k][0],s[k][1],s[k][2]);
+  st.edits.list.splice(st.edits.list.length-s.length,s.length);tidy();save();legend();stats();draw()}
+$('undo').onclick=undo;
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='z'&&!/TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName)){e.preventDefault();undo()}});
+$('reset').onclick=()=>{st.edits=null;generate()};
+
+/* ---------- legend & stats ---------- */
+const esc=s=>String(s).replace(/[&<>"']/g,m=>`&#${m.charCodeAt(0)};`);
+function counts(){const n=G?G.pal.map(()=>0):[];if(G)for(const v of G.cells)if(v>=0)n[v]++;return n}
+function legend(){
+  if(!G){$('legend').innerHTML='';return}
+  const n=counts();
+  $('legend').innerHTML=G.pal.map((p,i)=>{const t=thread(i);return`<tr class="${i===cur?'sel':''}">
+   <td><input type="radio" name="needle" value="${i}" ${i===cur?'checked':''} aria-label="Stitch with thread ${i+1}"></td>
+   <td><canvas width="52" height="52" data-s="${i}"></canvas></td>
+   <td><input type="color" value="${esc(t.color)}" data-c="${i}" aria-label="Thread colour"></td>
+   <td><select data-d="${i}" aria-label="Thread">${DMC.map(d=>`<option ${d[0]===t.name?'selected':''}>${d[0]}</option>`).join('')}${DMC.some(d=>d[0]===t.name)?'':`<option selected>${esc(t.name)}</option>`}</select></td>
+   <td class="n">${n[i].toLocaleString()}${!n[i]&&i===G.pal.length-1&&(st.extra||[]).includes(p.key)?' <button data-rm="1" style="min-height:32px;padding:0 8px;margin-left:6px">Remove</button>':''}</td></tr>`}).join('');
+  document.querySelectorAll('[data-s]').forEach(k=>{const c=k.getContext('2d'),i=+k.dataset.s,col=thread(i).color;c.fillStyle=tint(col,.35);c.fillRect(0,0,52,52);sym(c,i,4,4,44,lum(tint(col,.35))>140?'#111':'#fff')});
+}
+$('legend').addEventListener('click',e=>{if(!e.target.closest('[data-rm]'))return;const k=G.pal.pop().key;st.extra=st.extra.filter(x=>x!==k);if(cur>=G.pal.length)cur=G.pal.length-1;save();legend()});
+$('addThread').onclick=()=>{if(!G)return;const used=new Set(G.pal.map(p=>p.key));
+  const d=DMC.find(x=>!used.has(x[1])&&lum(x[1])<170&&lum(x[1])>40)||DMC[3];
+  let k=d[1];while(used.has(k))k='#'+((parseInt(k.slice(1),16)+1)&0xffffff).toString(16).padStart(6,'0');
+  st.extra=(st.extra||[]).concat(k);G.pal.push({key:k});st.threads[k]={name:d[0],color:d[1]};
+  cur=G.pal.length-1;st.tool='pen';press('[data-t]','t','pen');save();legend();
+  $('msg').textContent='Added '+d[0]+' — it is selected, so stitches you add now use it.'};
+$('legend').addEventListener('change',e=>{const t=e.target;
+  if(t.name==='needle'){cur=+t.value;st.tool='pen';press('[data-t]','t','pen')}
+  else if(t.dataset.c){const th=thread(+t.dataset.c);th.color=t.value;th.name='Custom '+t.value}
+  else if(t.dataset.d){const d=DMC.find(x=>x[0]===t.value);if(d){const th=thread(+t.dataset.d);th.name=d[0];th.color=d[1]}}
+  save();legend();draw()});
+function stats(){
+  if(!G||!G.cols){$('stats').innerHTML='';return}
+  const ct=parseFloat(st.count),total=counts().reduce((a,b)=>a+b,0);
+  const inch=v=>(v/ct).toFixed(1),cm=v=>(v/ct*2.54).toFixed(1);
+  $('stats').innerHTML=`<div><span>Design</span> <b>${G.cols} × ${G.rows}</b> <span>stitches</span></div>
+   <div><span>Stitch count</span> <b>${total.toLocaleString()}</b></div>
+   <div><span>Finished size</span> <b>${cm(G.cols)} × ${cm(G.rows)} cm</b> <span>(${inch(G.cols)} × ${inch(G.rows)} in)</span></div>
+   <div><span>Cut fabric</span> <b>${(G.cols/ct*2.54+10).toFixed(0)} × ${(G.rows/ct*2.54+10).toFixed(0)} cm</b> <span>with 5 cm margins</span></div>`;
+}
+
+/* ---------- export ---------- */
+const PAPER={a4:[210,297],letter:[215.9,279.4]},PX=8;
+function pageCanvas(){const[w,h]=PAPER[st.paper];const c=document.createElement('canvas');c.width=Math.round(w*PX);c.height=Math.round(h*PX);
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.fillStyle='#111';return[c,x,w,h]}
+const font=(x,sz,wt)=>x.font=`${wt||400} ${sz*PX}px Outfit, Helvetica, Arial, sans-serif`;
+function cover(){
+  const[c,x,w,h]=pageCanvas(),M=15,ct=parseFloat(st.count);let y=M+8;
+  font(x,9,600);x.fillText('Cross-stitch pattern',M*PX,y*PX);y+=8;
+  font(x,3.6);x.fillStyle='#555';
+  const words=st.tex.trim();let line='';const lines=[];
+  for(const ch of words){if(x.measureText(line+ch).width>(w-2*M)*PX){lines.push(line);line=''}line+=ch}lines.push(line);
+  x.font=`${3.4*PX}px "JetBrains Mono", monospace`;lines.slice(0,4).forEach(l=>{x.fillText(l,M*PX,y*PX);y+=5});
+  y+=4;
+  const boxW=w-2*M,boxH=95,s=Math.min(boxW*PX/(G.cols+2),boxH*PX/(G.rows+2));
+  const t=document.createElement('canvas');t.width=(G.cols+2)*s;t.height=(G.rows+2)*s;stitched(t.getContext('2d'),s,st.fabric);
+  x.drawImage(t,M*PX+(boxW*PX-t.width)/2,y*PX);y+=t.height/PX+10;
+  x.fillStyle='#111';font(x,4.2,600);
+  const total=counts().reduce((a,b)=>a+b,0),cm=v=>(v/ct*2.54).toFixed(1);
+  const facts=[['Design size',`${G.cols} × ${G.rows} stitches`],['Total stitches',total.toLocaleString()],
+    ['Fabric',$('count').selectedOptions[0].text+', '+$('fabric').selectedOptions[0].text.toLowerCase()],
+    ['Finished size',`${cm(G.cols)} × ${cm(G.rows)} cm  (${(G.cols/ct).toFixed(1)} × ${(G.rows/ct).toFixed(1)} in)`],
+    ['Cut fabric to',`at least ${(G.cols/ct*2.54+10).toFixed(0)} × ${(G.rows/ct*2.54+10).toFixed(0)} cm`]];
+  for(const[k,v] of facts){font(x,3.8,600);x.fillText(k,M*PX,y*PX);font(x,3.8);x.fillText(v,(M+40)*PX,y*PX);y+=6.2}
+  y+=5;font(x,4.6,600);x.fillText('Thread key',M*PX,y*PX);y+=4;
+  const n=counts();
+  G.pal.forEach((p,i)=>{if(!n[i])return;const th=thread(i),col=th.color,S=7*PX;
+    x.fillStyle=st.style==='ink'?'#fff':tint(col,.35);x.fillRect(M*PX,y*PX,S,S);x.strokeStyle='#999';x.lineWidth=2;x.strokeRect(M*PX,y*PX,S,S);
+    sym(x,i,M*PX,y*PX,S,st.style==='ink'?'#111':(lum(tint(col,.35))>140?'#111':'#fff'));
+    x.fillStyle=col;x.fillRect((M+10)*PX,y*PX,S,S);x.strokeRect((M+10)*PX,y*PX,S,S);
+    x.fillStyle='#111';font(x,3.8);x.fillText(th.name,(M+21)*PX,(y+5)*PX);x.fillText(n[i].toLocaleString()+' stitches',(M+95)*PX,(y+5)*PX);y+=9.5});
+  y+=4;font(x,3.2);x.fillStyle='#555';
+  x.fillText('One square = one full cross stitch. Bold lines every 10 stitches; red arrows mark the centre.',M*PX,y*PX);y+=5;
+  x.fillText('Start from the centre of your fabric. Two strands are typical on 14-count Aida.',M*PX,y*PX);
+  return c;
+}
+function chartPages(){
+  const[w,h]=PAPER[st.paper],M=12,cs=3.2,gut=7,hd=12;
+  const per=[Math.max(10,Math.floor((w-2*M-gut)/cs/10)*10),Math.max(10,Math.floor((h-2*M-gut-hd)/cs/10)*10)];
+  const nx=Math.ceil(G.cols/per[0]),ny=Math.ceil(G.rows/per[1]),out=[];
+  const mc=G.cols/2,mr=G.rows/2;
+  for(let py=0;py<ny;py++)for(let px=0;px<nx;px++){
+    const[c,x]=pageCanvas(),q0=px*per[0],q1=Math.min(G.cols,q0+per[0]),r0=py*per[1],r1=Math.min(G.rows,r0+per[1]);
+    font(x,4.4,600);x.fillText(`Chart page ${out.length+1} of ${nx*ny}`,M*PX,(M+4)*PX);
+    font(x,3.4);x.fillStyle='#555';x.fillText(`Columns ${q0+1}–${q1}, rows ${r0+1}–${r1}`+(nx*ny>1?`  ·  sheet ${px+1} across, ${py+1} down`:''),M*PX,(M+9)*PX);
+    const X=(M+gut)*PX,Y=(M+hd+gut)*PX,s=cs*PX;
+    chart(x,X,Y,s,q0,q1,r0,r1,st.style==='ink');
+    x.fillStyle='#333';font(x,2.6);x.textAlign='center';
+    for(let q=q0;q<=q1;q++)if(q%10===0&&q>0)x.fillText(q,X+(q-q0)*s,Y-1.5*PX);
+    x.textAlign='right';for(let r=r0;r<=r1;r++)if(r%10===0&&r>0)x.fillText(r,X-1.2*PX,Y+(r-r0)*s+1*PX);
+    x.textAlign='left';x.fillStyle='#c8323c';
+    if(mc>=q0&&mc<=q1){const ax=X+(mc-q0)*s;x.beginPath();x.moveTo(ax,Y-.4*PX);x.lineTo(ax-1.6*PX,Y-4.2*PX);x.lineTo(ax+1.6*PX,Y-4.2*PX);x.fill()}
+    if(mr>=r0&&mr<=r1){const ay=Y+(mr-r0)*s;x.beginPath();x.moveTo(X-.4*PX,ay);x.lineTo(X-4.6*PX,ay-1.6*PX);x.lineTo(X-4.6*PX,ay+1.6*PX);x.fill()}
+    out.push(c)}
+  return out;
+}
+const msg=t=>$('msg').textContent=t;
+async function offer(name,data){
+  if(!dl){ // standalone: plain browser download
+    const url=URL.createObjectURL(data instanceof Blob?data:new Blob([data]));
+    const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),4000);msg('Saved '+name);return}
+  try{await dl.save({filename:name,data});msg('Saved '+name)}catch(e){msg(e&&e.code==='declined'?'Download cancelled.':'Could not save: '+(e&&e.message||'unknown error'))}
+}
+const fname=ext=>'equation-pattern-'+G.cols+'x'+G.rows+'.'+ext;
+$('pdf').onclick=async()=>{
+  if(!G||!G.cols)return msg('Nothing to export yet.');
+  if(!window.jspdf)return msg('PDF engine still loading, try again in a moment.');
+  msg('Building PDF…');await new Promise(r=>setTimeout(r,30));
+  const[w,h]=PAPER[st.paper],doc=new jspdf.jsPDF({unit:'mm',format:st.paper==='a4'?'a4':'letter'});
+  [cover(),...chartPages()].forEach((c,i)=>{if(i)doc.addPage();doc.addImage(c,'PNG',0,0,w,h,undefined,'FAST')});
+  await offer(fname('pdf'),doc.output('blob'));
+};
+$('png').onclick=()=>{
+  if(!G||!G.cols)return msg('Nothing to export yet.');
+  const s=G.cols*G.rows>40000?12:20,c=document.createElement('canvas');c.width=G.cols*s+2;c.height=G.rows*s+2;
+  chart(c.getContext('2d'),1,1,s,0,G.cols,0,G.rows,st.style==='ink');
+  c.toBlob(b=>offer(fname('png'),b),'image/png');
+};
+
+window.__mjReady=()=>generate();
+if(window.MathJax&&MathJax.tex2svgPromise)generate();
+}
+</script>
+</body>
+</html>
